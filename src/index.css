@@ -1,0 +1,13 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+html{scroll-behavior:smooth;scroll-padding-top:5rem}
+body{@apply bg-ink text-white font-body antialiased overflow-x-hidden}
+h1,h2,h3{@apply font-display tracking-tight}
+:focus-visible{outline:2px solid #00D4FF;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important}}
+.grad-text{background:linear-gradient(90deg,#287BFF,#00D4FF 50%,#8157FF);-webkit-background-clip:text;background-clip:text;color:transparent;background-size:200% 100%}
+.grad-bg{background:linear-gradient(120deg,#287BFF,#8157FF);background-size:200% 200%}
+.btn{@apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold transition duration-300}
+.btn-primary{@apply btn grad-bg text-white shadow-[0_0_30px_-6px_#287BFF] hover:shadow-[0_0_40px_-4px_#00D4FF] hover:-translate-y-0.5}
+.btn-ghost{@apply btn border border-line text-white hover:border-cyan hover:text-cyan}
+.wrap{@apply mx-auto w-full max-w-7xl px-5 sm:px-8}
+.sec{@apply py-24 sm:py-32}
