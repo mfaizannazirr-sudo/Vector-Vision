@@ -32,9 +32,9 @@ export default function Contact({ service, setService }) {
         <Heading title="LET'S TALK ABOUT YOUR PROJECT" sub="Send the details and we'll reply on WhatsApp with next steps." />
         <ul className="space-y-4 text-sm">
           <li className="rounded-2xl border border-line bg-card p-5"><p className="text-mute">Business</p><p className="font-display text-lg font-bold">{BRAND.name}</p></li>
-          <li><a href={`tel:${BRAND.phone}`} className="flex items-center gap-4 rounded-2xl border border-line bg-card p-5 transition hover:border-cyan"><Phone className="text-cyan" /><span><span className="block text-mute">Phone</span>{BRAND.phone}</span></a></li>
-          <li><a href={BRAND.facebook} target="_blank" rel="noopener noreferrer" className="flex items-center gap-4 rounded-2xl border border-line bg-card p-5 transition hover:border-cyan"><Facebook className="text-cyan" /><span><span className="block text-mute">Facebook</span>Vector Vision</span></a></li>
-          <li><a href={BRAND.instagram} target="_blank" rel="noopener noreferrer" className="flex items-center gap-4 rounded-2xl border border-line bg-card p-5 transition hover:border-cyan"><Instagram className="text-cyan" /><span><span className="block text-mute">Instagram</span>Vector Vision</span></a></li>
+          <li><a href= "https://wa.me/03000440490" className="flex items-center gap-4 rounded-2xl border border-line bg-card p-5 transition hover:border-cyan"><Phone className="text-cyan" /><span><span className="block text-mute">Phone</span>{BRAND.phone}</span></a></li>
+          <li><a href= "https://www.facebook.com/profile.php?id=61572063392339" target="_blank" rel="noopener noreferrer" className="flex items-center gap-4 rounded-2xl border border-line bg-card p-5 transition hover:border-cyan"><Facebook className="text-cyan" /><span><span className="block text-mute">Facebook</span>Vector Vision</span></a></li>
+          <li><a href= "https://www.instagram.com/vectorvision.printer/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-4 rounded-2xl border border-line bg-card p-5 transition hover:border-cyan"><Instagram className="text-cyan" /><span><span className="block text-mute">Instagram</span>Vector Vision</span></a></li>
         </ul>
       </div>
       <form onSubmit={submit} noValidate className="grid gap-5 rounded-3xl border border-line bg-card p-6 sm:grid-cols-2 sm:p-9 lg:col-span-3">

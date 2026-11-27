@@ -1,3 +1,4 @@
+import { image } from 'framer-motion/client'
 import { Printer, Package, PenTool, Gem, Sparkles, Target, Layers, Smile } from 'lucide-react'
 
 export const BRAND = {
@@ -23,7 +24,7 @@ export const SERVICES = [
 export const FILTERS = ['All','Business Cards','Packaging','Labels & Stickers','Shopping Bags','Branding','Marketing Materials','Graphic Designing']
 // Add your own work: set `image: '/work/your-file.jpg'` (put the file in /public/work).
 export const WORK = [
-  { t: 'Premium Business Cards', c: 'Business Cards', g: 'from-brand to-violet', icon: Gem, span: 'sm:row-span-2' },
+  { t: 'Premium Business Cards', c: 'Business Cards', g: 'from-brand to-violet',  icon: Gem, span: 'sm:row-span-2' },
   { t: 'Custom Packaging Box', c: 'Packaging', g: 'from-violet to-cyan', icon: Package },
   { t: 'Product Label Set', c: 'Labels & Stickers', g: 'from-cyan to-brand', icon: Layers },
   { t: 'Kraft Shopping Bags', c: 'Shopping Bags', g: 'from-brand to-cyan', icon: Package, span: 'sm:row-span-2' },
