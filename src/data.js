@@ -24,15 +24,15 @@ export const SERVICES = [
 export const FILTERS = ['All','Business Cards','Packaging','Labels & Stickers','Shopping Bags','Branding','Marketing Materials','Graphic Designing']
 // Add your own work: set `image: '/work/your-file.jpg'` (put the file in /public/work).
 export const WORK = [
-  { t: 'Premium Business Cards', c: 'Business Cards', g: 'from-brand to-violet',  icon: Gem, span: 'sm:row-span-2' },
-  { t: 'Custom Packaging Box', c: 'Packaging', g: 'from-violet to-cyan', icon: Package },
-  { t: 'Product Label Set', c: 'Labels & Stickers', g: 'from-cyan to-brand', icon: Layers },
-  { t: 'Kraft Shopping Bags', c: 'Shopping Bags', g: 'from-brand to-cyan', icon: Package, span: 'sm:row-span-2' },
-  { t: 'Brand Identity Kit', c: 'Branding', g: 'from-violet to-brand', icon: Sparkles },
-  { t: 'Brochure & Flyer Suite', c: 'Marketing Materials', g: 'from-cyan to-violet', icon: Printer },
-  { t: 'Logo Design', c: 'Graphic Designing', g: 'from-brand to-violet', icon: PenTool },
-  { t: 'Die-Cut Packaging', c: 'Packaging', g: 'from-violet to-brand', icon: Package },
-  { t: 'Transparent Stickers', c: 'Labels & Stickers', g: 'from-cyan to-brand', icon: Layers },
+  { t: 'Premium Business Cards', c: 'Business Cards', g: 'from-brand to-violet', image:'Image/card.jpg', icon: Gem, span: 'sm:row-span-2' },
+  { t: 'Custom Packaging Box', c: 'Packaging', g: 'from-violet to-cyan', image:'Image/pkg.jpg', icon: Package },
+  { t: 'Product Label Set', c: 'Labels & Stickers', g: 'from-cyan to-brand', image:'Image/productlabel.jpg', icon: Layers },
+  { t: 'Kraft Shopping Bags', c: 'Shopping Bags', g: 'from-brand to-cyan', image:'Image/kraft.jpg', icon: Package, span: 'sm:row-span-2' },
+  { t: 'Brand Identity Kit', c: 'Branding', g: 'from-violet to-brand', image:'Image/branding.jpg', icon: Sparkles },
+  { t: 'Brochure & Flyer Suite', c: 'Marketing Materials', g: 'from-cyan to-violet', image:'Image/flyer.jpg', icon: Printer },
+  { t: 'Logo Design', c: 'Graphic Designing', g: 'from-brand to-violet',image:'Image/logo.jpg', icon: PenTool },
+  { t: 'Die-Cut Packaging', c: 'Packaging', g: 'from-violet to-brand', image:'Image/dpkg.jpg', icon: Package },
+  { t: 'Transparent Stickers', c: 'Labels & Stickers', g: 'from-cyan to-brand', image:'Image/transparent.jpg', icon: Layers },
 ]
 
 export const WHY = [
