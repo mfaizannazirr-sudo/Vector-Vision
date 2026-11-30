@@ -6,7 +6,7 @@ import {
   X,
   House,
   Users,
-  Layers,
+  Printer,
   BriefcaseBusiness,
   ContactRound,
   Sparkles
@@ -20,7 +20,7 @@ const getNavIcon = (name) => {
 
   if (label.includes('home')) return House
   if (label.includes('about')) return Users
-  if (label.includes('service')) return Layers
+  if (label.includes('service')) return Printer
   if (label.includes('work') || label.includes('portfolio')) return BriefcaseBusiness
   if (label.includes('contact')) return ContactRound
 
