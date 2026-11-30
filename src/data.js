@@ -2,10 +2,10 @@ import { image } from 'framer-motion/client'
 import { Printer, Package, PenTool, Gem, Sparkles, Target, Layers, Smile } from 'lucide-react'
 
 export const BRAND = {
-  name: 'Vector Vision', phone: '03000440490', wa: '923000440490',
+  name: 'Vector Vision', phone: '03000440490', wa: '+923000440490',
   // Replace with your real page links when ready:
-  facebook: 'https://www.facebook.com/search/top?q=Vector%20Vision',
-  instagram: 'https://www.instagram.com/explore/search/keywords/?q=Vector%20Vision',
+  facebook: 'https://www.facebook.com/profile.php?id=61572063392339',
+  instagram: 'https://www.instagram.com/vectorvision.printer/',
 }
 export const waLink = (text = 'Hello Vector Vision, I would like a quote.') =>
   `https://wa.me/${BRAND.wa}?text=${encodeURIComponent(text)}`
