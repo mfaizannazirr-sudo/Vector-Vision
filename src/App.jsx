@@ -10,6 +10,7 @@ import CTA from './components/CTA'
 import Contact from './components/Contact'
 import Footer from './components/Footer'
 import { waLink } from './data'
+/* import Cursor from './components/Cursor' */
 
 export default function App() {
   const [service, setService] = useState('')
@@ -27,3 +28,4 @@ export default function App() {
     </>
   )
 }
+
