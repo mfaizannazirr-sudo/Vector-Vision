@@ -1,6 +1,6 @@
 import { Sparkles, Gem, Eye, Layers } from 'lucide-react'
 import { Reveal } from './ui'
-import logo from '../assets/logo.png'
+import Services from '../assets/services.png'
 const PTS = [[Sparkles, 'Creative Excellence'], [Gem, 'Premium Print Quality'], [Eye, 'Attention to Detail'], [Layers, 'Complete Printing Solutions']]
 export default function About() {
   return (
@@ -10,7 +10,7 @@ export default function About() {
           <div className="relative mx-auto max-w-md">
             <div className="absolute -inset-4 rounded-[2rem] bg-gradient-to-br from-brand/30 to-violet/30 blur-2xl" />
             <div className="relative rounded-[2rem] border border-line bg-card p-10">
-              <img src={logo} alt="Vector Vision pen-nib W logo" loading="lazy" className="w-full" />
+              <img src={Services} alt="" loading="lazy" className="w-full" />
             </div>
           </div>
         </Reveal>
