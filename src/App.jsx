@@ -18,7 +18,7 @@ export default function App() {
   return (
     <>
       <Navbar />
-      <main>
+      <main class ="pb-24 lg:pb-0">
         <Hero /><About /><Services onQuote={quote} /><Work onQuote={quote} /><Why /><Process /><CTA />
         <Contact service={service} setService={setService} />
       </main>
