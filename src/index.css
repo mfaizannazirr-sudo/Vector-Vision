@@ -11,3 +11,6 @@ h1,h2,h3{@apply font-display tracking-tight}
 .btn-ghost{@apply btn border border-line text-white hover:border-cyan hover:text-cyan}
 .wrap{@apply mx-auto w-full max-w-7xl px-5 sm:px-8}
 .sec{@apply py-24 sm:py-32}
+section[id] {
+  scroll-margin-top: 80px;
+}

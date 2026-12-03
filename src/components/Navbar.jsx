@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   House,
@@ -30,9 +30,16 @@ export default function Navbar() {
   const [hovered, setHovered] = useState(null)
   const [activeSection, setActiveSection] = useState('#home')
 
+  const clickedSection = useRef(null)
+  const scrollTimeout = useRef(null)
+  const activeRef = useRef('#home')
+
   useEffect(() => {
-    const handleScroll = () => {
+    const updateActiveSection = () => {
       setScrolled(window.scrollY > 24)
+
+      // Do not override the clicked item during smooth scrolling
+      if (clickedSection.current) return
 
       let current = '#home'
 
@@ -48,22 +55,101 @@ export default function Navbar() {
         }
       })
 
-      setActiveSection(current)
+      if (activeRef.current !== current) {
+        activeRef.current = current
+        setActiveSection(current)
+      }
     }
 
-    handleScroll()
+    updateActiveSection()
 
-    window.addEventListener('scroll', handleScroll, { passive: true })
-    window.addEventListener('resize', handleScroll)
+    window.addEventListener('scroll', updateActiveSection, {
+      passive: true
+    })
+
+    window.addEventListener('resize', updateActiveSection)
 
     return () => {
-      window.removeEventListener('scroll', handleScroll)
-      window.removeEventListener('resize', handleScroll)
+      window.removeEventListener('scroll', updateActiveSection)
+      window.removeEventListener('resize', updateActiveSection)
+
+      if (scrollTimeout.current) {
+        window.clearTimeout(scrollTimeout.current)
+      }
     }
   }, [])
 
+  const handleNavClick = (href) => {
+    // Immediately highlight clicked navigation item
+    activeRef.current = href
+    setActiveSection(href)
+
+    // Lock scroll detection until scrolling finishes
+    clickedSection.current = href
+
+    if (scrollTimeout.current) {
+      window.clearTimeout(scrollTimeout.current)
+    }
+
+    const target = document.querySelector(href)
+
+    if (target) {
+      target.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+      })
+    }
+
+    // Wait for smooth scrolling to finish
+    const checkScrollEnd = () => {
+      if (!clickedSection.current) return
+
+      if (scrollTimeout.current) {
+        window.clearTimeout(scrollTimeout.current)
+      }
+
+      scrollTimeout.current = window.setTimeout(() => {
+        clickedSection.current = null
+
+        let current = '#home'
+
+        NAV.forEach(([name, sectionHref]) => {
+          const section = document.querySelector(sectionHref)
+
+          if (section) {
+            const position = section.getBoundingClientRect()
+
+            if (position.top <= window.innerHeight * 0.4) {
+              current = sectionHref
+            }
+          }
+        })
+
+        activeRef.current = current
+        setActiveSection(current)
+      }, 180)
+    }
+
+    // Reset the completion check as scrolling progresses
+    const onScroll = () => {
+      if (clickedSection.current) {
+        checkScrollEnd()
+      }
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true })
+
+    // Clean up the temporary listener when scrolling settles
+    const cleanup = () => {
+      window.removeEventListener('scroll', onScroll)
+    }
+
+    window.setTimeout(cleanup, 3000)
+  }
+
   return (
     <>
+      {/* Desktop Navbar */}
       <header
         className={`fixed inset-x-0 top-0 z-50 transition duration-300 ${
           scrolled
@@ -89,18 +175,18 @@ export default function Navbar() {
             onMouseLeave={() => setHovered(null)}
             className="hidden items-center gap-3 text-sm text-mute lg:flex"
           >
-            {NAV.map(([n, h]) => {
-              const Icon = getNavIcon(n)
-              const isHovered = hovered === h
+            {NAV.map(([name, href]) => {
+              const Icon = getNavIcon(name)
+              const isHovered = hovered === href
 
               return (
-                <li key={h} className="w-24 shrink-0">
+                <li key={href} className="w-24 shrink-0">
                   <a
-                    href={h}
-                    onMouseEnter={() => setHovered(h)}
-                    onFocus={() => setHovered(h)}
+                    href={href}
+                    onMouseEnter={() => setHovered(href)}
+                    onFocus={() => setHovered(href)}
                     onBlur={() => setHovered(null)}
-                    aria-label={n}
+                    aria-label={name}
                     className="relative flex h-11 w-full items-center justify-center rounded-full"
                   >
                     <AnimatePresence initial={false}>
@@ -146,7 +232,7 @@ export default function Navbar() {
                           }}
                           className="absolute inset-0 flex items-center justify-center whitespace-nowrap font-medium text-white"
                         >
-                          {n}
+                          {name}
                         </motion.span>
                       )}
                     </AnimatePresence>
@@ -183,7 +269,10 @@ export default function Navbar() {
                   href={href}
                   aria-label={name}
                   aria-current={isActive ? 'location' : undefined}
-                  onClick={() => setActiveSection(href)}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    handleNavClick(href)
+                  }}
                   className="relative flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl py-2"
                 >
                   {/* Active Background */}
@@ -193,8 +282,8 @@ export default function Navbar() {
                       className="absolute inset-x-1 inset-y-0 rounded-xl bg-gradient-to-br from-[#188CC0]/20 to-[#6D66FF]/20"
                       transition={{
                         type: 'spring',
-                        stiffness: 380,
-                        damping: 30
+                        stiffness: 500,
+                        damping: 35
                       }}
                     />
                   )}
@@ -207,13 +296,11 @@ export default function Navbar() {
                     }}
                     transition={{
                       type: 'spring',
-                      stiffness: 400,
-                      damping: 18
+                      stiffness: 500,
+                      damping: 25
                     }}
                     className={`relative z-10 flex items-center justify-center ${
-                      isActive
-                        ? 'text-[#8E8AFF]'
-                        : 'text-gray-400'
+                      isActive ? 'text-[#8E8AFF]' : 'text-gray-400'
                     }`}
                   >
                     <Icon
@@ -233,7 +320,7 @@ export default function Navbar() {
                     {name}
                   </span>
 
-                  {/* Active Dot */}
+                  {/* Active Indicator */}
                   {isActive && (
                     <motion.span
                       layoutId="mobileNavDot"
