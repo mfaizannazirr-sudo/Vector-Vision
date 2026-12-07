@@ -9,8 +9,8 @@ import { Why, Process } from './components/WhyProcess'
 import CTA from './components/CTA'
 import Contact from './components/Contact'
 import Footer from './components/Footer'
-import { waLink } from './data'
 /* import Cursor from './components/Cursor' */
+import { waLink } from './data'
 
 export default function App() {
   const [service, setService] = useState('')
@@ -18,6 +18,7 @@ export default function App() {
   return (
     <>
       <Navbar />
+    
       <main class ="pb-24 lg:pb-0">
         <Hero /><About /><Services onQuote={quote} /><Work onQuote={quote} /><Why /><Process /><CTA />
         <Contact service={service} setService={setService} />

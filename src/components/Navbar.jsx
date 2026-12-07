@@ -1,4 +1,3 @@
-
 import { useEffect, useState, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -23,6 +22,19 @@ const getNavIcon = (name) => {
   if (label.includes('contact')) return ContactRound
 
   return Sparkles
+}
+
+// Liquid glass: light follows the pointer across the button
+const moveGlow = (e) => {
+  const el = e.currentTarget
+  const r = el.getBoundingClientRect()
+  el.style.setProperty('--mx', `${((e.clientX - r.left) / r.width) * 100}%`)
+  el.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`)
+}
+
+const resetGlow = (e) => {
+  e.currentTarget.style.removeProperty('--mx')
+  e.currentTarget.style.removeProperty('--my')
 }
 
 export default function Navbar() {
@@ -242,10 +254,12 @@ export default function Navbar() {
             })}
           </ul>
 
-          {/* Desktop Quote Button */}
+          {/* Desktop Quote Button (liquid glass) */}
           <a
             href="#contact"
-            className="btn-primary hidden lg:inline-flex"
+            onPointerMove={moveGlow}
+            onPointerLeave={resetGlow}
+            className="lg-btn hidden lg:inline-flex"
           >
             Get a Quote
           </a>

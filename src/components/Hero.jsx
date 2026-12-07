@@ -1,18 +1,396 @@
-
+import { Component, useEffect, useRef } from 'react'
 import {
   motion,
-  useMotionValue,
-  useSpring,
-  useTransform,
+  useReducedMotion,
 } from 'framer-motion'
 
-import { ArrowDown } from 'lucide-react'
+import { ArrowDown, Package, Tag, Printer } from 'lucide-react'
 import logo from '../assets/logo.png'
-import bag from '../assets/bag.png'
 
 // ==========================================
-// KINETIC TYPOGRAPHY HELPERS
+// PARTICLE FIELD (90,000 dots, cursor blows through)
 // ==========================================
+
+const USE_LOGO = true // false = always use the CMY print-overlap design
+const DESKTOP_COUNT = 90000
+const MOBILE_COUNT = 35000
+const RADIUS = 130 // cursor blast radius in px
+
+/* ---------- build the shape the dots will form ---------- */
+function sampleShape(img, count) {
+  const S = 640
+  const c = document.createElement('canvas')
+  c.width = c.height = S
+  const ctx = c.getContext('2d', { willReadFrequently: true })
+
+  const read = (isVisible) => {
+    const data = ctx.getImageData(0, 0, S, S).data
+    const cand = []
+    for (let i = 0; i < S * S; i++) {
+      if (isVisible(data[i * 4], data[i * 4 + 1], data[i * 4 + 2], data[i * 4 + 3])) cand.push(i)
+    }
+    return { data, cand }
+  }
+
+  let result = null
+
+  // 1) try the logo
+  if (img) {
+    const scale = Math.min(S / img.width, S / img.height) * 0.9
+    const w = img.width * scale
+    const h = img.height * scale
+    ctx.drawImage(img, (S - w) / 2, (S - h) / 2, w, h)
+    const r = read((R, G, B, A) => A > 60)
+    const frac = r.cand.length / (S * S)
+    // reject empty images and opaque rectangles
+    if (r.cand.length > 2000 && frac < 0.8) result = r
+  }
+
+  // 2) fallback: CMY print overlap + registration mark
+  if (!result) {
+    ctx.clearRect(0, 0, S, S)
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, S, S)
+    ctx.globalCompositeOperation = 'multiply'
+    const circle = (x, y, color) => {
+      ctx.fillStyle = color
+      ctx.beginPath()
+      ctx.arc(x, y, 150, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    circle(S / 2, S / 2 - 70, '#00AEEF')
+    circle(S / 2 - 85, S / 2 + 70, '#EC008C')
+    circle(S / 2 + 85, S / 2 + 70, '#FFF200')
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.strokeStyle = '#8a93a8'
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.arc(S / 2, S / 2, 270, 0, Math.PI * 2)
+    ctx.moveTo(S / 2, 20)
+    ctx.lineTo(S / 2, S - 20)
+    ctx.moveTo(20, S / 2)
+    ctx.lineTo(S - 20, S / 2)
+    ctx.stroke()
+    result = read((R, G, B) => R + G + B < 720)
+  }
+
+  const { data, cand } = result
+  const nx = new Float32Array(count)
+  const ny = new Float32Array(count)
+  const rgb = new Uint8Array(count * 3)
+  const palette = [[0, 174, 239], [236, 0, 140], [255, 242, 0]]
+
+  for (let i = 0; i < count; i++) {
+    const idx = cand[(Math.random() * cand.length) | 0]
+    nx[i] = ((idx % S) + Math.random()) / S
+    ny[i] = (((idx / S) | 0) + Math.random()) / S
+    let r = data[idx * 4]
+    let g = data[idx * 4 + 1]
+    let b = data[idx * 4 + 2]
+    if (0.299 * r + 0.587 * g + 0.114 * b < 70) {
+      // too dark for a dark site: use a light ink color
+      ;[r, g, b] = Math.random() < 0.25 ? palette[(Math.random() * 3) | 0] : [205, 210, 225]
+    }
+    rgb[i * 3] = r
+    rgb[i * 3 + 1] = g
+    rgb[i * 3 + 2] = b
+  }
+  return { nx, ny, rgb }
+}
+
+/* ---------- WebGL shaders ---------- */
+const VS = `
+attribute vec2 a_pos; attribute vec3 a_col;
+uniform vec2 u_res; uniform float u_size;
+varying vec3 v_col;
+void main(){
+  vec2 c = a_pos / u_res * 2.0 - 1.0;
+  gl_Position = vec4(c.x, -c.y, 0.0, 1.0);
+  gl_PointSize = u_size;
+  v_col = a_col;
+}`
+
+const FS = `
+precision mediump float;
+varying vec3 v_col;
+void main(){
+  float a = smoothstep(0.5, 0.15, length(gl_PointCoord - 0.5)) * 0.95;
+  gl_FragColor = vec4(v_col * a, a);
+}`
+
+function compile(gl, type, src) {
+  const s = gl.createShader(type)
+  gl.shaderSource(s, src)
+  gl.compileShader(s)
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.warn('Shader compile failed:', gl.getShaderInfoLog(s))
+    return null
+  }
+  return s
+}
+
+// Keeps the site alive if the particle layer ever fails
+class ParticleBoundary extends Component {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch(error) {
+    console.warn('ParticleField disabled:', error)
+  }
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
+
+function ParticleField({ targetRef }) {
+  const canvasRef = useRef(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+
+    const gl = canvas.getContext('webgl', {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: false,
+    })
+    if (!gl || gl.isContextLost()) return
+
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const small = window.innerWidth < 768 || (navigator.hardwareConcurrency || 8) <= 4
+    const N = small ? MOBILE_COUNT : DESKTOP_COUNT
+
+    // program
+    const vs = compile(gl, gl.VERTEX_SHADER, VS)
+    const fs = compile(gl, gl.FRAGMENT_SHADER, FS)
+    const prog = gl.createProgram()
+    if (!vs || !fs || !prog) return
+    gl.attachShader(prog, vs)
+    gl.attachShader(prog, fs)
+    gl.linkProgram(prog)
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      console.warn('Particle shader failed:', gl.getProgramInfoLog(prog))
+      return
+    }
+    gl.useProgram(prog)
+
+    const uRes = gl.getUniformLocation(prog, 'u_res')
+    const uSize = gl.getUniformLocation(prog, 'u_size')
+    const aPos = gl.getAttribLocation(prog, 'a_pos')
+    const aCol = gl.getAttribLocation(prog, 'a_col')
+
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+
+    const pos = new Float32Array(N * 2)
+    const vel = new Float32Array(N * 2)
+    const home = new Float32Array(N * 2)
+    const kArr = new Float32Array(N)
+    for (let i = 0; i < N; i++) kArr[i] = 0.02 + Math.random() * 0.04 // organic settle
+
+    const posBuf = gl.createBuffer()
+    const colBuf = gl.createBuffer()
+
+    let W = 1
+    let H = 1
+    let dpr = 1
+    let shape = null
+    let mx = -9999
+    let my = -9999
+    let lastX = null
+    let lastY = null
+    let mSpeed = 0
+    let visible = true
+    let raf = 0
+    let cancelled = false
+
+    const draw = () => {
+      if (gl.isContextLost()) return
+      gl.clearColor(0, 0, 0, 0)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf)
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, pos)
+      gl.enableVertexAttribArray(aPos)
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0)
+      gl.bindBuffer(gl.ARRAY_BUFFER, colBuf)
+      gl.enableVertexAttribArray(aCol)
+      gl.vertexAttribPointer(aCol, 3, gl.UNSIGNED_BYTE, true, 0, 0)
+      gl.drawArrays(gl.POINTS, 0, N)
+    }
+
+    const layout = () => {
+      if (!shape || !targetRef.current) return
+      const cr = canvas.getBoundingClientRect()
+      const tr = targetRef.current.getBoundingClientRect()
+      const side = Math.min(tr.width, tr.height)
+      const ox = tr.left - cr.left + (tr.width - side) / 2
+      const oy = tr.top - cr.top + (tr.height - side) / 2
+      for (let i = 0; i < N; i++) {
+        home[i * 2] = ox + shape.nx[i] * side
+        home[i * 2 + 1] = oy + shape.ny[i] * side
+      }
+      if (reduced) {
+        pos.set(home)
+        draw()
+      }
+    }
+
+    const resize = () => {
+      dpr = Math.min(window.devicePixelRatio || 1, 2)
+      W = canvas.clientWidth
+      H = canvas.clientHeight
+      canvas.width = W * dpr
+      canvas.height = H * dpr
+      gl.viewport(0, 0, canvas.width, canvas.height)
+      gl.uniform2f(uRes, W, H)
+      gl.uniform1f(uSize, Math.max(1.3, 1.7 * dpr))
+      layout()
+    }
+
+    const R2 = RADIUS * RADIUS
+    const tick = () => {
+      raf = requestAnimationFrame(tick)
+      if (!visible || !shape) return
+      mSpeed *= 0.9
+      for (let i = 0; i < N; i++) {
+        const ix = i * 2
+        const iy = ix + 1
+        let x = pos[ix]
+        let y = pos[iy]
+        let vx = vel[ix]
+        let vy = vel[iy]
+        const dx = x - mx
+        const dy = y - my
+        const d2 = dx * dx + dy * dy
+        if (d2 < R2 && d2 > 0.01) {
+          const d = Math.sqrt(d2)
+          let f = 1 - d / RADIUS
+          f *= f
+          const push = f * (5 + mSpeed * 0.25)
+          const inv = 1 / d
+          // push outward plus a little sideways swirl so it feels like wind
+          vx += (dx * inv - dy * inv * 0.5) * push
+          vy += (dy * inv + dx * inv * 0.5) * push
+        }
+        const k = kArr[i]
+        vx += (home[ix] - x) * k
+        vy += (home[iy] - y) * k
+        vx *= 0.88
+        vy *= 0.88
+        pos[ix] = x + vx
+        pos[iy] = y + vy
+        vel[ix] = vx
+        vel[iy] = vy
+      }
+      draw()
+    }
+
+    // pointer
+    const onMove = (e) => {
+      if (reduced) return
+      const r = canvas.getBoundingClientRect()
+      mx = e.clientX - r.left
+      my = e.clientY - r.top
+      if (lastX !== null) mSpeed = Math.min(Math.hypot(mx - lastX, my - lastY), 60)
+      lastX = mx
+      lastY = my
+    }
+    const onLeave = () => {
+      mx = my = -9999
+      lastX = lastY = null
+    }
+    const onUp = (e) => {
+      if (e.pointerType !== 'mouse') onLeave()
+    }
+    window.addEventListener('pointermove', onMove, { passive: true })
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    document.documentElement.addEventListener('mouseleave', onLeave)
+
+    // observers
+    const io = new IntersectionObserver(([en]) => {
+      visible = en.isIntersecting
+    })
+    io.observe(canvas)
+    const ro = new ResizeObserver(resize)
+    ro.observe(canvas)
+    if (targetRef.current) ro.observe(targetRef.current)
+
+    // build shape from the logo, then start
+    const start = (img) => {
+      if (cancelled) return
+      try {
+        shape = sampleShape(img, N)
+      } catch (err) {
+        console.warn('Logo sampling failed, using fallback shape:', err)
+        shape = sampleShape(null, N)
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, colBuf)
+      gl.bufferData(gl.ARRAY_BUFFER, shape.rgb, gl.STATIC_DRAW)
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf)
+      gl.bufferData(gl.ARRAY_BUFFER, pos, gl.DYNAMIC_DRAW)
+      resize()
+      if (!reduced) {
+        // intro: dots start scattered and rush into the shape
+        for (let i = 0; i < N; i++) {
+          pos[i * 2] = Math.random() * W
+          pos[i * 2 + 1] = Math.random() * H
+        }
+        raf = requestAnimationFrame(tick)
+      }
+    }
+
+    if (USE_LOGO) {
+      const img = new Image()
+      img.onload = () => start(img)
+      img.onerror = () => start(null)
+      img.src = logo
+    } else {
+      start(null)
+    }
+
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(raf)
+      io.disconnect()
+      ro.disconnect()
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      document.documentElement.removeEventListener('mouseleave', onLeave)
+      // free GPU objects, but do NOT lose the context (breaks StrictMode re-run)
+      if (!gl.isContextLost()) {
+        gl.deleteBuffer(posBuf)
+        gl.deleteBuffer(colBuf)
+        gl.deleteProgram(prog)
+        gl.deleteShader(vs)
+        gl.deleteShader(fs)
+      }
+    }
+  }, [targetRef])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 h-full w-full"
+    />
+  )
+}
+
+// ==========================================
+// SHARED DATA + VARIANTS
+// ==========================================
+
+const INK = ['#00AEEF', '#EC008C', '#FFF200', '#9aa0ad']
+const TINTS = [0.3, 0.5, 0.75, 1]
+const SERVICES = [
+  'Offset printing',
+  'Digital printing',
+  'Custom packaging',
+  'Labels & stickers',
+]
 
 const wordVariants = {
   hidden: {
@@ -33,285 +411,127 @@ const wordVariants = {
   },
 }
 
-const letterVariants = {
-  hidden: {
-    opacity: 0,
-    y: 35,
-    rotate: 8,
-  },
-  visible: {
-    opacity: 1,
-    y: 0,
-    rotate: 0,
-    transition: {
-      duration: 0.45,
-      ease: 'easeOut',
-    },
-  },
-}
-
 // ==========================================
-// FLOATING PRODUCT WITH MOUSE PARALLAX
+// BACKGROUND (calm, always moving)
 // ==========================================
 
-const Float = ({
-  className,
-  delay = 0,
-  rot = 0,
-  amp = 12,
-  depth = 20,
-  mouseX,
-  mouseY,
-  children,
-}) => {
-  const moveX = useTransform(mouseX, [-0.5, 0.5], [-depth, depth])
-  const moveY = useTransform(mouseY, [-0.5, 0.5], [-depth, depth])
+function HeroBackdrop() {
+  const reduce = useReducedMotion()
 
-  const tiltX = useTransform(mouseY, [-0.5, 0.5], [5, -5])
-  const tiltY = useTransform(mouseX, [-0.5, 0.5], [-7, 7])
-
-  return (
-    <motion.div
-      className={`absolute ${className}`}
-      style={{
-        x: moveX,
-        y: moveY,
-        rotateZ: rot,
-        rotateX: tiltX,
-        rotateY: tiltY,
-        transformStyle: 'preserve-3d',
-      }}
-    >
-      <motion.div
-        animate={{ y: [0, -amp, 0] }}
-        transition={{
-          duration: 6 + delay,
-          repeat: Infinity,
-          ease: 'easeInOut',
-          delay,
-        }}
-      >
-        {children}
-      </motion.div>
-    </motion.div>
-  )
-}
-
-// ==========================================
-// PRODUCT MOCKUPS
-// ==========================================
-
-function Mockups({ mouseX, mouseY }) {
-  return (
-    <div
-      className="relative mx-auto h-[400px] w-full max-w-[560px] sm:h-[520px]"
-      style={{ perspective: 1000 }}
-      aria-hidden="true"
-    >
-      {/* Background Glow */}
-      <div className="absolute inset-8 rounded-full bg-gradient-to-br from-brand/30 via-violet/20 to-cyan/20 blur-3xl" />
-
-      {/* Business Card */}
-      <Float
-        className="left-[8%] top-[4%] w-[62%]"
-        rot={-6}
-        delay={0}
-        depth={30}
-        mouseX={mouseX}
-        mouseY={mouseY}
-      >
-        <div className="aspect-[1.7] rounded-2xl border border-white/10 bg-gradient-to-br from-card to-panel p-4 shadow-2xl shadow-brand/20">
-          <img
-            src={logo}
-            alt="Vector Vision"
-            className="h-full w-full object-contain"
-          />
-        </div>
-      </Float>
-
-      {/* Gradient Business Card */}
-      <Float
-        className="right-[2%] top-[22%] w-[42%]"
-        rot={8}
-        delay={1}
-        amp={16}
-        depth={45}
-        mouseX={mouseX}
-        mouseY={mouseY}
-      >
-        <div className="aspect-[1.7] rounded-2xl bg-gradient-to-br from-brand to-violet p-4 shadow-2xl shadow-violet/30">
-          <div className="h-2 w-10 rounded bg-white/80" />
-          <div className="mt-2 h-1.5 w-16 rounded bg-white/40" />
-        </div>
-      </Float>
-
-      {/* Packaging Box */}
-      <Float
-        className="bottom-[10%] left-[4%] w-[34%]"
-        rot={-4}
-        delay={2}
-        depth={38}
-        mouseX={mouseX}
-        mouseY={mouseY}
-      >
-        <div className="relative aspect-square">
-          <div className="absolute inset-x-0 bottom-0 top-[22%] rounded-xl border border-white/10 bg-gradient-to-b from-[#1b2740] to-card shadow-xl" />
-          <div className="absolute inset-x-[-4%] top-[10%] h-[18%] -skew-x-6 rounded-lg bg-gradient-to-r from-cyan to-brand" />
-          <div className="absolute inset-x-[30%] top-[52%] h-3 rounded bg-white/30" />
-          
-        </div>
-      </Float>
-
-      {/* Shopping Bag */}
-      <Float
-        className="bottom-[8%] left-[40%] w-[26%]"
-        rot={5}
-        delay={1.5}
-        amp={14}
-        depth={55}
-        mouseX={mouseX}
-        mouseY={mouseY}
-      >
-        <div className="relative mx-auto aspect-[3/4] w-4/5">
-          <div className="absolute left-1/4 top-[-10%] h-[22%] w-1/2 rounded-t-full border-4 border-b-0 border-violet/80" />
-          <div className="absolute inset-0 rounded-lg bg-gradient-to-b from-violet to-[#4b2fb3] shadow-xl shadow-violet/30" />
-          <div className="absolute inset-x-[25%] top-[40%] h-2 rounded bg-white/50" />
-        </div>
-      </Float>
-
-      {/* Gradient Sphere */}
-      <Float
-        className="bottom-[14%] right-[6%] w-[24%]"
-        delay={0.5}
-        amp={10}
-        depth={65}
-        mouseX={mouseX}
-        mouseY={mouseY}
-      >
-        <div
-          className="aspect-square rounded-full border border-white/20 bg-gradient-to-br from-cyan via-brand to-violet shadow-xl shadow-cyan/30"
-          style={{
-            boxShadow: 'inset -8px -8px 18px rgba(0,0,0,.25)',
-          }}
-        />
-      </Float>
-
-      {/* Mini Product Card */}
-      <Float
-        className="right-[8%] top-[2%] w-[24%]"
-        rot={14}
-        delay={2.5}
-        amp={8}
-        depth={25}
-        mouseX={mouseX}
-        mouseY={mouseY}
-      >
-        <div className="aspect-[3/4] rounded-lg border border-white/10 bg-card p-2">
-          <div className="h-1/2 rounded bg-gradient-to-br from-cyan/70 to-brand/70" />
-          <div className="mt-2 h-1.5 rounded bg-white/30" />
-          <div className="mt-1 h-1.5 w-2/3 rounded bg-white/20" />
-        </div>
-      </Float>
-    </div>
-  )
-}
-
-// ==========================================
-// PRINT STUDIO BACKGROUND
-// ==========================================
-
-function HeroBackground() {
   return (
     <div
       className="pointer-events-none absolute inset-0 overflow-hidden"
       aria-hidden="true"
     >
-      {/* Halftone pattern */}
+      {/* Soft static glows */}
+      <div className="absolute -left-40 top-0 h-[500px] w-[500px] rounded-full bg-brand/20 blur-[140px]" />
+      <div className="absolute -right-40 top-1/3 h-[460px] w-[460px] rounded-full bg-[#6D66FF]/15 blur-[140px]" />
+
+      {/* Fine print grid, faded toward the edges */}
       <div
-        className="absolute right-0 top-10 h-[450px] w-[450px] opacity-[0.12]"
-        style={{
-          backgroundImage: 'radial-gradient(#188CC0 1.5px, transparent 1.5px)',
-          backgroundSize: '14px 14px',
-          maskImage: 'radial-gradient(circle, black, transparent 70%)',
-        }}
-      />
-
-      {/* CMYK-inspired gradient glow */}
-      <motion.div
-        className="absolute right-[10%] top-[20%] h-72 w-72 rounded-full bg-[#6D66FF]/10 blur-[110px]"
-        animate={{ scale: [1, 1.25, 1], opacity: [0.5, 0.9, 0.5] }}
-        transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
-      />
-
-      <motion.div
-        className="absolute bottom-0 left-[30%] h-64 w-64 rounded-full bg-[#188CC0]/10 blur-[100px]"
-        animate={{ scale: [1.2, 1, 1.2], opacity: [0.4, 0.8, 0.4] }}
-        transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
-      />
-
-      {/* Printing registration mark */}
-      <motion.div
-        className="absolute right-[12%] top-[16%] hidden sm:block"
-        animate={{ rotate: 360 }}
-        transition={{ duration: 35, repeat: Infinity, ease: 'linear' }}
-      >
-        <svg viewBox="0 0 100 100" width="100" height="100" fill="none">
-          <circle cx="50" cy="50" r="28" stroke="#188CC0" strokeOpacity=".35" />
-          <circle cx="50" cy="50" r="15" stroke="#6D66FF" strokeOpacity=".5" />
-          <path d="M50 5V95M5 50H95" stroke="#188CC0" strokeOpacity=".5" />
-          <circle cx="50" cy="50" r="3" fill="#6D66FF" />
-        </svg>
-      </motion.div>
-
-      {/* Packaging dieline decoration */}
-      <motion.div
-        className="absolute -left-8 bottom-[12%] hidden lg:block"
-        animate={{ y: [0, -12, 0], rotate: [-8, -5, -8] }}
-        transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
-      >
-        <svg viewBox="0 0 180 180" width="180" fill="none">
-          <path
-            d="M40 45L90 20L140 45V125L90 155L40 125V45Z"
-            stroke="#188CC0"
-            strokeWidth="1.2"
-            strokeDasharray="5 5"
-            strokeOpacity=".4"
-          />
-          <path
-            d="M90 20V100M40 45L90 75L140 45M90 100L140 125M90 100L40 125"
-            stroke="#6D66FF"
-            strokeOpacity=".4"
-            strokeDasharray="4 4"
-          />
-        </svg>
-      </motion.div>
-
-      {/* Floating color swatches */}
-      <motion.div
-        className="absolute left-[45%] top-[12%] hidden sm:flex gap-1.5"
-        animate={{ y: [0, -8, 0] }}
-        transition={{ duration: 5, repeat: Infinity }}
-      >
-        {['#00AEEF', '#EC008C', '#FFF200', '#231F20'].map(color => (
-          <div
-            key={color}
-            className="h-3 w-3 rounded-full opacity-50"
-            style={{ backgroundColor: color }}
-          />
-        ))}
-      </motion.div>
-
-      {/* Fine print grid */}
-      <div
-        className="absolute inset-0 opacity-[0.035]"
+        className="absolute inset-0 opacity-[0.05]"
         style={{
           backgroundImage: `
-            linear-gradient(rgba(255,255,255,.5) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(255,255,255,.5) 1px, transparent 1px)
+            linear-gradient(rgba(255,255,255,.6) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(255,255,255,.6) 1px, transparent 1px)
           `,
-          backgroundSize: '70px 70px',
+          backgroundSize: '64px 64px',
+          maskImage: 'radial-gradient(ellipse at center, black 30%, transparent 75%)',
+          WebkitMaskImage: 'radial-gradient(ellipse at center, black 30%, transparent 75%)',
         }}
       />
+
+      {/* Pen-tool bezier curve with anchors and handles */}
+      <svg
+        viewBox="0 0 1200 500"
+        preserveAspectRatio="xMidYMid slice"
+        className="absolute inset-x-0 top-[18%] h-[60%] w-full"
+        fill="none"
+      >
+        <motion.path
+          d="M0 300 C200 50 400 450 700 200 S1000 100 1200 250"
+          stroke="white"
+          strokeOpacity=".10"
+          strokeWidth="1.5"
+          initial={{ pathLength: 0 }}
+          animate={{ pathLength: 1 }}
+          transition={{ duration: 2.8, delay: 0.8, ease: 'easeInOut' }}
+        />
+        <g stroke="#188CC0" strokeOpacity=".3" strokeWidth="1">
+          <path d="M0 300L200 50" />
+          <path d="M700 200L400 450" />
+          <path d="M700 200L1000 -50" />
+          <path d="M1200 250L1000 100" />
+        </g>
+        <g fill="#080B12" stroke="#6D66FF" strokeOpacity=".55" strokeWidth="1.5">
+          <rect x="694" y="194" width="12" height="12" />
+          <rect x="4" y="294" width="12" height="12" />
+          <rect x="1184" y="244" width="12" height="12" />
+        </g>
+        <g fill="#188CC0" fillOpacity=".5">
+          <circle cx="200" cy="50" r="4" />
+          <circle cx="400" cy="450" r="4" />
+          <circle cx="1000" cy="-50" r="4" />
+          <circle cx="1000" cy="100" r="4" />
+        </g>
+      </svg>
+
+      {/* Ruler along the left edge */}
+      <div className="absolute left-0 top-[32%] hidden h-64 w-5 lg:block">
+        <div
+          className="absolute inset-0 w-2"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(to bottom, rgba(255,255,255,.25) 0 1px, transparent 1px 8px)',
+          }}
+        />
+        <div
+          className="absolute inset-0 w-4"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(to bottom, rgba(255,255,255,.45) 0 1px, transparent 1px 40px)',
+          }}
+        />
+      </div>
+
+      {/* Scrolling halftone band along the bottom */}
+      <div
+        className="absolute inset-x-0 bottom-0 h-28 overflow-hidden opacity-30"
+        style={{
+          maskImage: 'linear-gradient(to top, black, transparent)',
+          WebkitMaskImage: 'linear-gradient(to top, black, transparent)',
+        }}
+      >
+        <motion.div
+          className="absolute inset-y-0 -left-4 w-[calc(100%+32px)]"
+          style={{
+            backgroundImage: 'radial-gradient(#188CC0 1.6px, transparent 1.9px)',
+            backgroundSize: '16px 16px',
+          }}
+          animate={reduce ? undefined : { x: [0, 16] }}
+          transition={{ duration: 2.5, repeat: Infinity, ease: 'linear' }}
+        />
+      </div>
+
+      {/* Moving layers (skipped for reduced motion) */}
+      {!reduce && (
+        <>
+          {/* Drifting ink light */}
+          <motion.div
+            className="absolute left-[-6%] top-[10%] h-80 w-80 rounded-full bg-[#00AEEF]/15 blur-[90px] mix-blend-screen"
+            animate={{ x: [0, 140, 40, 0], y: [0, 60, 150, 0] }}
+            transition={{ duration: 22, repeat: Infinity, ease: 'easeInOut' }}
+          />
+          <motion.div
+            className="absolute right-[-4%] top-[30%] h-72 w-72 rounded-full bg-[#EC008C]/15 blur-[90px] mix-blend-screen"
+            animate={{ x: [0, -130, -30, 0], y: [0, 90, -40, 0] }}
+            transition={{ duration: 26, repeat: Infinity, ease: 'easeInOut' }}
+          />
+
+          {/* Printer scan bar sweeping down */}
+         
+        </>
+      )}
     </div>
   )
 }
@@ -321,41 +541,6 @@ function HeroBackground() {
 // ==========================================
 
 function KineticHeadline() {
-  const firstLine = ['WE', 'PRINT']
-  const secondLine = ['WHAT', 'YOU']
-  const thirdLine = ['IMAGINE.']
-
-  const containerVariants = {
-    hidden: {},
-    visible: {
-      transition: {
-        staggerChildren: 0.14,
-        delayChildren: 0.15,
-      },
-    },
-  }
-
-  const renderWords = (words, className = '') => (
-    <motion.div
-      variants={containerVariants}
-      initial="hidden"
-      animate="visible"
-      className={`flex flex-wrap gap-x-3 ${className}`}
-      style={{ perspective: 800 }}
-    >
-      {words.map((word, index) => (
-        <motion.span
-          key={word}
-          variants={wordVariants}
-          className="inline-block"
-          style={{ transformOrigin: 'bottom' }}
-        >
-          {word}
-        </motion.span>
-      ))}
-    </motion.div>
-  )
-
   return (
     <div className="relative">
       {/* Small futuristic label */}
@@ -390,19 +575,13 @@ function KineticHeadline() {
         }}
       >
         <span className="block overflow-hidden pb-2">
-          <motion.span
-            variants={wordVariants}
-            className="block"
-          >
+          <motion.span variants={wordVariants} className="block">
             WE PRINT
           </motion.span>
         </span>
 
         <span className="block overflow-hidden pb-2">
-          <motion.span
-            variants={wordVariants}
-            className="block"
-          >
+          <motion.span variants={wordVariants} className="block">
             WHAT YOU
           </motion.span>
         </span>
@@ -450,65 +629,156 @@ function KineticHeadline() {
 }
 
 // ==========================================
+// PROOF SHEET (frames the particle logo)
+// ==========================================
+
+function FloatChip({ icon: Icon, label, color, className, delay = 0 }) {
+  const reduce = useReducedMotion()
+
+  return (
+    <motion.div
+      className={`absolute hidden items-center gap-2 rounded-full border border-white/15 bg-[#0d1220]/90 py-1.5 pl-1.5 pr-3.5 text-xs font-medium text-white shadow-xl shadow-black/40 sm:flex ${className}`}
+      animate={reduce ? undefined : { y: [0, -8, 0] }}
+      transition={{
+        duration: 5 + delay,
+        repeat: Infinity,
+        ease: 'easeInOut',
+        delay,
+      }}
+    >
+      <span
+        className="flex h-6 w-6 items-center justify-center rounded-full"
+        style={{ backgroundColor: color }}
+      >
+        <Icon size={13} strokeWidth={2.4} className="text-white" />
+      </span>
+      {label}
+    </motion.div>
+  )
+}
+
+function ProofFrame({ targetRef }) {
+  const reduce = useReducedMotion()
+  const mark = 'absolute bg-white/40'
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ delay: 0.4, duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+      className="relative mx-auto w-full max-w-[520px]"
+    >
+      {/* The dots gather inside this frame */}
+      <div
+        ref={targetRef}
+        aria-hidden="true"
+        className="relative aspect-square w-full rounded-3xl border border-white/10 bg-gradient-to-br from-white/[0.05] via-transparent to-white/[0.02] shadow-[0_0_80px_-20px_rgba(24,140,192,0.35)]"
+      />
+
+      {/* Trim crop marks outside each corner */}
+      <div className="pointer-events-none absolute inset-0 hidden sm:block" aria-hidden="true">
+        <span className={`${mark} -left-7 top-0 h-px w-5`} />
+        <span className={`${mark} -top-7 left-0 h-5 w-px`} />
+        <span className={`${mark} -right-7 top-0 h-px w-5`} />
+        <span className={`${mark} -top-7 right-0 h-5 w-px`} />
+        <span className={`${mark} -left-7 bottom-0 h-px w-5`} />
+        <span className={`${mark} -bottom-7 left-0 h-5 w-px`} />
+        <span className={`${mark} -right-7 bottom-0 h-px w-5`} />
+        <span className={`${mark} -bottom-7 right-0 h-5 w-px`} />
+      </div>
+
+      {/* Registration mark on the corner */}
+      <motion.svg
+        viewBox="0 0 100 100"
+        fill="none"
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-5 -top-5 hidden h-16 w-16 sm:block"
+        animate={reduce ? undefined : { rotate: 360 }}
+        transition={{ duration: 35, repeat: Infinity, ease: 'linear' }}
+      >
+        <circle cx="50" cy="50" r="28" stroke="#188CC0" strokeOpacity=".5" strokeWidth="2" />
+        <circle cx="50" cy="50" r="15" stroke="#6D66FF" strokeOpacity=".7" strokeWidth="2" />
+        <path d="M50 5V95M5 50H95" stroke="#188CC0" strokeOpacity=".6" strokeWidth="2" />
+        <circle cx="50" cy="50" r="3" fill="#6D66FF" />
+      </motion.svg>
+
+      {/* Floating service chips on the frame edges */}
+      <FloatChip icon={Printer} label="Offset printing" color="#188CC0" className="-left-2 top-[12%]" />
+      <FloatChip icon={Package} label="Packaging" color="#6D66FF" className="-right-2 top-[52%]" delay={1.2} />
+      <FloatChip icon={Tag} label="Labels" color="#EC008C" className="-left-2 bottom-[9%]" delay={2.2} />
+
+      {/* CMYK color bar + tagline */}
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="flex gap-2" aria-hidden="true">
+          {INK.map((color) => (
+            <div key={color} className="flex">
+              {TINTS.map((tint) => (
+                <span
+                  key={tint}
+                  className="block h-2.5 w-2.5"
+                  style={{ backgroundColor: color, opacity: tint }}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+
+        <p className="text-[10px] font-bold tracking-[2px] text-white/70">
+          DESIGN. PRINT. DELIVER.
+        </p>
+      </div>
+    </motion.div>
+  )
+}
+
+// ==========================================
+// SCROLL CUE
+// ==========================================
+
+function ScrollCue() {
+  const reduce = useReducedMotion()
+
+  return (
+    <a
+      href="#services"
+      aria-label="Scroll to services"
+      className="absolute bottom-6 left-1/2 z-10 hidden -translate-x-1/2 flex-col items-center gap-2 text-[10px] font-medium uppercase tracking-[0.3em] text-white/40 transition-colors hover:text-white/80 lg:flex"
+    >
+      Scroll
+      <motion.span
+        animate={reduce ? undefined : { y: [0, 6, 0] }}
+        transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+      >
+        <ArrowDown size={14} />
+      </motion.span>
+    </a>
+  )
+}
+
+// ==========================================
 // MAIN HERO SECTION
 // ==========================================
 
 export default function Hero() {
-  const mouseX = useMotionValue(0)
-  const mouseY = useMotionValue(0)
-
-  const smoothX = useSpring(mouseX, {
-    stiffness: 100,
-    damping: 20,
-    mass: 0.5,
-  })
-
-  const smoothY = useSpring(mouseY, {
-    stiffness: 100,
-    damping: 20,
-    mass: 0.5,
-  })
-
-  const textX = useTransform(smoothX, [-0.5, 0.5], [10, -10])
-  const textY = useTransform(smoothY, [-0.5, 0.5], [8, -8])
-
-  const handleMouseMove = (e) => {
-    if (e.pointerType !== 'mouse') return
-
-    const rect = e.currentTarget.getBoundingClientRect()
-
-    const x = (e.clientX - rect.left) / rect.width - 0.5
-    const y = (e.clientY - rect.top) / rect.height - 0.5
-
-    mouseX.set(x)
-    mouseY.set(y)
-  }
-
-  const handleMouseLeave = () => {
-    mouseX.set(0)
-    mouseY.set(0)
-  }
+  const particleTarget = useRef(null)
 
   return (
     <section
       id="home"
-   /*   onPointerMove={handleMouseMove}
-      onPointerLeave={handleMouseLeave} */
-      className="relative overflow-hidden pt-32 pb-20 sm:pt-40"
+      className="relative overflow-hidden pb-28 pt-32 sm:pt-40"
     >
-      {/* Background Glow */}
-      <div className="pointer-events-none absolute -left-40 top-0 h-[500px] w-[500px] rounded-full bg-brand/20 blur-[140px]" />
+      {/* Layer 1: calm moving print background */}
+      <HeroBackdrop />
 
-      <HeroBackground />
+      {/* Layer 2: 90,000-dot particle logo (isolated so it can never crash the page) */}
+      <ParticleBoundary>
+        <ParticleField targetRef={particleTarget} />
+      </ParticleBoundary>
 
-      <div className="wrap grid items-center gap-12 lg:grid-cols-2">
-        {/* LEFT CONTENT */}
-        <motion.div
-          style={{
-            x: textX,
-            y: textY,
-          }}
-        >
+      {/* Layer 3: content */}
+      <div className="wrap relative z-10 grid items-center gap-14 lg:grid-cols-2">
+        {/* LEFT: message */}
+        <div>
           <KineticHeadline />
 
           <motion.p
@@ -538,22 +808,40 @@ export default function Hero() {
             </a>
           </motion.div>
 
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 1.6, duration: 0.7 }}
-            className="mt-10 text-sm text-mute"
+          {/* Service tags with CMYK dots */}
+          <motion.ul
+            initial="hidden"
+            animate="visible"
+            variants={{
+              hidden: {},
+              visible: { transition: { staggerChildren: 0.08, delayChildren: 1.6 } },
+            }}
+            className="mt-10 flex flex-wrap gap-2.5"
           >
-            Your One Stop Printing Solution.
-          </motion.p>
-        </motion.div>
+            {SERVICES.map((service, i) => (
+              <motion.li
+                key={service}
+                variants={{
+                  hidden: { opacity: 0, y: 10 },
+                  visible: { opacity: 1, y: 0 },
+                }}
+                className="flex items-center rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-xs font-medium text-white/75"
+              >
+                <span
+                  className="mr-2 inline-block h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: INK[i % INK.length] }}
+                />
+                {service}
+              </motion.li>
+            ))}
+          </motion.ul>
+        </div>
 
-        {/* RIGHT INTERACTIVE MOCKUPS */}
-        <Mockups
-          mouseX={smoothX}
-          mouseY={smoothY}
-        />
+        {/* RIGHT: the dots gather inside the proof sheet */}
+        <ProofFrame targetRef={particleTarget} />
       </div>
+
+      <ScrollCue />
     </section>
   )
 }
