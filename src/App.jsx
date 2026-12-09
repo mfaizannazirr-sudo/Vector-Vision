@@ -12,6 +12,7 @@ import Footer from './components/Footer'
 /* import Cursor from './components/Cursor' */
 import { waLink } from './data'
 import WhatsAppButton from './components/WhatsAppButton'
+import { PressRail, ServicesMarquee, PackagingFold } from './components/ScrollScenes'
 
 export default function App() {
   const [service, setService] = useState('')
@@ -20,8 +21,10 @@ export default function App() {
     <>
       <Navbar />
       <WhatsAppButton />
+ 
       <main class ="pb-24 lg:pb-0">
-        <Hero /><About /><Services onQuote={quote} /><Work onQuote={quote} /><Why /><Process /><CTA />
+        <Hero /><About /><Services onQuote={quote} /><Work onQuote={quote} />
+        <PressRail /><ServicesMarquee /><PackagingFold /><Why /><Process /><CTA />
         <Contact service={service} setService={setService} />
       </main>
       <Footer />

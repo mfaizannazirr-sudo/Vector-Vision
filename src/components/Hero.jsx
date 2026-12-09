@@ -204,6 +204,10 @@ function ParticleField({ targetRef }) {
     let visible = true
     let raf = 0
     let cancelled = false
+    let awake = true // false = every dot is at rest, so skip all work
+    let fx = 0 // logo frame position and size, in canvas px
+    let fy = 0
+    let fsz = 0
 
     const draw = () => {
       if (gl.isContextLost()) return
@@ -226,6 +230,9 @@ function ParticleField({ targetRef }) {
       const side = Math.min(tr.width, tr.height)
       const ox = tr.left - cr.left + (tr.width - side) / 2
       const oy = tr.top - cr.top + (tr.height - side) / 2
+      fx = ox
+      fy = oy
+      fsz = side
       for (let i = 0; i < N; i++) {
         home[i * 2] = ox + shape.nx[i] * side
         home[i * 2 + 1] = oy + shape.ny[i] * side
@@ -234,6 +241,7 @@ function ParticleField({ targetRef }) {
         pos.set(home)
         draw()
       }
+      awake = true // let the dots glide to their new homes
     }
 
     const resize = () => {
@@ -251,8 +259,12 @@ function ParticleField({ targetRef }) {
     const R2 = RADIUS * RADIUS
     const tick = () => {
       raf = requestAnimationFrame(tick)
-      if (!visible || !shape) return
+      if (!visible || !shape || !awake) return
+
       mSpeed *= 0.9
+      const active = mx > -9000
+      let maxE = 0
+
       for (let i = 0; i < N; i++) {
         const ix = i * 2
         const iy = ix + 1
@@ -260,45 +272,77 @@ function ParticleField({ targetRef }) {
         let y = pos[iy]
         let vx = vel[ix]
         let vy = vel[iy]
-        const dx = x - mx
-        const dy = y - my
-        const d2 = dx * dx + dy * dy
-        if (d2 < R2 && d2 > 0.01) {
-          const d = Math.sqrt(d2)
-          let f = 1 - d / RADIUS
-          f *= f
-          const push = f * (5 + mSpeed * 0.25)
-          const inv = 1 / d
-          // push outward plus a little sideways swirl so it feels like wind
-          vx += (dx * inv - dy * inv * 0.5) * push
-          vy += (dy * inv + dx * inv * 0.5) * push
+
+        if (active) {
+          const dx = x - mx
+          const dy = y - my
+          const d2 = dx * dx + dy * dy
+          if (d2 < R2 && d2 > 0.01) {
+            const d = Math.sqrt(d2)
+            let f = 1 - d / RADIUS
+            f *= f
+            const push = f * (5 + mSpeed * 0.25)
+            const inv = 1 / d
+            // push outward plus a little sideways swirl so it feels like wind
+            vx += (dx * inv - dy * inv * 0.5) * push
+            vy += (dy * inv + dx * inv * 0.5) * push
+          }
         }
+
         const k = kArr[i]
         vx += (home[ix] - x) * k
         vy += (home[iy] - y) * k
         vx *= 0.88
         vy *= 0.88
-        pos[ix] = x + vx
-        pos[iy] = y + vy
+        x += vx
+        y += vy
+        pos[ix] = x
+        pos[iy] = y
         vel[ix] = vx
         vel[iy] = vy
+
+        const ex = home[ix] - x
+        const ey = home[iy] - y
+        const e = vx * vx + vy * vy + ex * ex + ey * ey
+        if (e > maxE) maxE = e
+      }
+
+      // everything is back home and nobody is touching it: go to sleep
+      if (!active && maxE < 0.25) {
+        pos.set(home)
+        vel.fill(0)
+        awake = false
       }
       draw()
     }
 
     // pointer
-    const onMove = (e) => {
-      if (reduced) return
-      const r = canvas.getBoundingClientRect()
-      mx = e.clientX - r.left
-      my = e.clientY - r.top
-      if (lastX !== null) mSpeed = Math.min(Math.hypot(mx - lastX, my - lastY), 60)
-      lastX = mx
-      lastY = my
-    }
     const onLeave = () => {
       mx = my = -9999
       lastX = lastY = null
+    }
+    const onMove = (e) => {
+      if (reduced) return
+      // hovering the navbar never wakes the dots, so its animations stay smooth
+      if (e.target instanceof Element && e.target.closest('header')) {
+        onLeave()
+        return
+      }
+      const r = canvas.getBoundingClientRect()
+      const x = e.clientX - r.left
+      const y = e.clientY - r.top
+      const m = RADIUS * 0.5
+      // only react when the cursor is near the logo frame
+      if (x < fx - m || x > fx + fsz + m || y < fy - m || y > fy + fsz + m) {
+        onLeave()
+        return
+      }
+      mx = x
+      my = y
+      if (lastX !== null) mSpeed = Math.min(Math.hypot(mx - lastX, my - lastY), 60)
+      lastX = mx
+      lastY = my
+      awake = true
     }
     const onUp = (e) => {
       if (e.pointerType !== 'mouse') onLeave()
@@ -306,6 +350,7 @@ function ParticleField({ targetRef }) {
     window.addEventListener('pointermove', onMove, { passive: true })
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
+    window.addEventListener('scroll', onLeave, { passive: true })
     document.documentElement.addEventListener('mouseleave', onLeave)
 
     // observers
@@ -337,6 +382,7 @@ function ParticleField({ targetRef }) {
           pos[i * 2] = Math.random() * W
           pos[i * 2 + 1] = Math.random() * H
         }
+        awake = true
         raf = requestAnimationFrame(tick)
       }
     }
@@ -358,6 +404,7 @@ function ParticleField({ targetRef }) {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
+      window.removeEventListener('scroll', onLeave)
       document.documentElement.removeEventListener('mouseleave', onLeave)
       // free GPU objects, but do NOT lose the context (breaks StrictMode re-run)
       if (!gl.isContextLost()) {
@@ -516,20 +563,25 @@ function HeroBackdrop() {
       {/* Moving layers (skipped for reduced motion) */}
       {!reduce && (
         <>
-          {/* Drifting ink light */}
+          {/* Drifting ink light: soft gradients, no blur filter or blend mode */}
           <motion.div
-            className="absolute left-[-6%] top-[10%] h-80 w-80 rounded-full bg-[#00AEEF]/15 blur-[90px] mix-blend-screen"
+            className="absolute left-[-6%] top-[10%] h-[420px] w-[420px] rounded-full will-change-transform"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(0,174,239,.22), transparent 65%)',
+            }}
             animate={{ x: [0, 140, 40, 0], y: [0, 60, 150, 0] }}
             transition={{ duration: 22, repeat: Infinity, ease: 'easeInOut' }}
           />
           <motion.div
-            className="absolute right-[-4%] top-[30%] h-72 w-72 rounded-full bg-[#EC008C]/15 blur-[90px] mix-blend-screen"
+            className="absolute right-[-4%] top-[30%] h-[380px] w-[380px] rounded-full will-change-transform"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(236,0,140,.20), transparent 65%)',
+            }}
             animate={{ x: [0, -130, -30, 0], y: [0, 90, -40, 0] }}
             transition={{ duration: 26, repeat: Infinity, ease: 'easeInOut' }}
           />
-
-          {/* Printer scan bar sweeping down */}
-         
         </>
       )}
     </div>
@@ -551,8 +603,8 @@ function KineticHeadline() {
         className="mb-5 flex items-center gap-3"
       >
         <motion.span
-          className="h-[2px] w-9 bg-gradient-to-r from-brand to-violet"
-          animate={{ width: [36, 58, 36] }}
+          className="h-[2px] w-[58px] origin-left bg-gradient-to-r from-brand to-violet"
+          animate={{ scaleX: [0.62, 1, 0.62] }}
           transition={{ duration: 3, repeat: Infinity }}
         />
         <span className="text-xs font-bold uppercase tracking-[0.35em] text-brand">

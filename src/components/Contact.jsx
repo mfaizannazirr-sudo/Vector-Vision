@@ -5,7 +5,6 @@ import {
   Instagram,
   Send,
   Phone,
-  MessageCircle,
   ArrowLeft,
   ArrowRight,
   Check,
