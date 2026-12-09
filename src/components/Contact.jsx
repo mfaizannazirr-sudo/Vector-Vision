@@ -430,9 +430,7 @@ function QuoteBuilder({ service, setService }) {
                                 <span className="block text-sm font-semibold leading-tight text-white">
                                   {c.id}
                                 </span>
-                                <span className="mt-0.5 block text-[11px] text-mute">
-                                  {c.items.length} options
-                                </span>
+                               
                               </span>
                               {holds && (
                                 <span
