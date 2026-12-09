@@ -11,6 +11,7 @@ import Contact from './components/Contact'
 import Footer from './components/Footer'
 /* import Cursor from './components/Cursor' */
 import { waLink } from './data'
+import WhatsAppButton from './components/WhatsAppButton'
 
 export default function App() {
   const [service, setService] = useState('')
@@ -18,15 +19,13 @@ export default function App() {
   return (
     <>
       <Navbar />
-    
+      <WhatsAppButton />
       <main class ="pb-24 lg:pb-0">
         <Hero /><About /><Services onQuote={quote} /><Work onQuote={quote} /><Why /><Process /><CTA />
         <Contact service={service} setService={setService} />
       </main>
       <Footer />
-      <a href={waLink()} target="_blank" rel="noopener noreferrer" aria-label="Chat on WhatsApp"
-        className="fixed bottom-5 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] shadow-lg shadow-black/40 transition hover:scale-110"><MessageCircle /></a>
-    </>
+          </>
   )
 }
 
