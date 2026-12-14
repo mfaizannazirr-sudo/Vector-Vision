@@ -12,8 +12,8 @@ import logo from '../assets/logo.png'
 // ==========================================
 
 const USE_LOGO = true // false = always use the CMY print-overlap design
-const DESKTOP_COUNT = 90000
-const MOBILE_COUNT = 35000
+const DESKTOP_COUNT = 200000
+const MOBILE_COUNT = 100000
 const RADIUS = 130 // cursor blast radius in px
 
 /* ---------- build the shape the dots will form ---------- */
