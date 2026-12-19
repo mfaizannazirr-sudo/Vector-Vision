@@ -711,7 +711,7 @@ export default function Contact({ service, setService }) {
               <Pill
                 icon={Facebook}
                 label="Facebook"
-                href="https://www.facebook.com/profile.php?id=61572063392339"
+                href="https://www.facebook.com/vectorvision.printer/"
                 color="#4C8DFF"
               />
               <Pill
