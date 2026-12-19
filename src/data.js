@@ -4,7 +4,7 @@ import { Printer, Package, PenTool, Gem, Sparkles, Target, Layers, Smile } from 
 export const BRAND = {
   name: 'Vector Vision', phone: '03000440490', wa: '+923000440490',
   // Replace with your real page links when ready:
-  facebook: 'https://www.facebook.com/profile.php?id=61572063392339',
+  facebook: 'https://www.facebook.com/vectorvision.printer/',
   instagram: 'https://www.instagram.com/vectorvision.printer/',
 }
 export const waLink = (text = 'Hello Vector Vision, I would like a quote.') =>
